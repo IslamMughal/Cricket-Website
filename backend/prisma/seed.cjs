@@ -16,8 +16,10 @@ const ids = {
   org2: "20000000-0000-4000-8000-000000000002",
   orgAdmin1: "10000000-0000-4000-8000-000000000002",
   orgAdmin2: "10000000-0000-4000-8000-000000000003",
+  teamManager1: "10000000-0000-4000-8000-000000000004",
   roleSuper: "30000000-0000-4000-8000-000000000001",
   roleOrg: "30000000-0000-4000-8000-000000000002",
+  roleTeamManager: "30000000-0000-4000-8000-000000000003",
   tournament1: "40000000-0000-4000-8000-000000000001",
   tournament2: "40000000-0000-4000-8000-000000000002",
   venue1: "50000000-0000-4000-8000-000000000001",
@@ -62,11 +64,17 @@ async function main() {
     update: { description: "Manages one organization", isSystem: true },
     create: { id: ids.roleOrg, name: "ORGANIZATION_ADMIN", description: "Manages one organization", isSystem: true },
   });
+  const teamManagerRole = await prisma.role.upsert({
+    where: { name: "TEAM_MANAGER" },
+    update: { description: "Manages assigned team squad and fixtures", isSystem: true },
+    create: { id: ids.roleTeamManager, name: "TEAM_MANAGER", description: "Manages assigned team squad and fixtures", isSystem: true },
+  });
 
   const users = [
     { id: ids.admin, fullName: "Platform Super Admin", email: "superadmin@cricket.test", phone: "+923001000001" },
     { id: ids.orgAdmin1, fullName: "Lahore Tournament Admin", email: "lahore.admin@cricket.test", phone: "+923001000002" },
     { id: ids.orgAdmin2, fullName: "Pakistan Cricket Events Admin", email: "events.admin@cricket.test", phone: "+923001000003" },
+    { id: ids.teamManager1, fullName: "Lahore Lions Team Manager", email: "manager.lions@cricket.test", phone: "+923001000004" },
   ];
   for (const u of users) {
     await prisma.user.upsert({
@@ -78,8 +86,14 @@ async function main() {
   const admin = await prisma.user.findUniqueOrThrow({ where: { email: "superadmin@cricket.test" } });
   const orgAdmin1 = await prisma.user.findUniqueOrThrow({ where: { email: "lahore.admin@cricket.test" } });
   const orgAdmin2 = await prisma.user.findUniqueOrThrow({ where: { email: "events.admin@cricket.test" } });
+  const teamManager1 = await prisma.user.findUniqueOrThrow({ where: { email: "manager.lions@cricket.test" } });
 
-  for (const [userId, roleId] of [[admin.id, superRole.id], [orgAdmin1.id, orgRole.id], [orgAdmin2.id, orgRole.id]]) {
+  for (const [userId, roleId] of [
+    [admin.id, superRole.id],
+    [orgAdmin1.id, orgRole.id],
+    [orgAdmin2.id, orgRole.id],
+    [teamManager1.id, teamManagerRole.id],
+  ]) {
     await prisma.userRole.upsert({
       where: { userId_roleId: { userId, roleId } },
       update: {},
@@ -137,6 +151,13 @@ async function main() {
     await prisma.venue.upsert({ where: { id: v.id }, update: v, create: v });
   }
 
+  // Link Team Manager to Lahore Cricket Association organization membership
+  await prisma.organizationMember.upsert({
+    where: { organizationId_userId: { organizationId: ids.org1, userId: teamManager1.id } },
+    update: { roleId: teamManagerRole.id, status: "active" },
+    create: { organizationId: ids.org1, userId: teamManager1.id, roleId: teamManagerRole.id, status: "active", joinedAt: new Date() },
+  });
+
   // Six clubs and six tournament registrations (four in Tournament 1, two in Tournament 2).
   for (const t of teamRows) {
     await prisma.team.upsert({
@@ -145,6 +166,13 @@ async function main() {
       create: { id: t.id, organizationId: t.org, name: t.name, shortName: t.short, homeCity: t.city, createdBy: t.org === ids.org1 ? orgAdmin1.id : orgAdmin2.id, status: "active" },
     });
   }
+
+  // Assign demo Team Manager to Lahore Lions
+  await prisma.teamManager.upsert({
+    where: { teamId_userId: { teamId: teamRows[0].id, userId: teamManager1.id } },
+    update: { roleTitle: "Team Manager" },
+    create: { teamId: teamRows[0].id, userId: teamManager1.id, roleTitle: "Team Manager" },
+  });
 
   const playersByTeam = [];
   const firstNames = ["Ayaan", "Hamza", "Usman", "Bilal", "Zain", "Haris", "Saad", "Daniyal", "Rayan", "Fahad", "Ibrahim"];
@@ -260,8 +288,9 @@ async function main() {
   }
 
   console.log("Seed completed.");
-  console.log("Super Admin: superadmin@cricket.test / ChangeMe123!");
-  console.log("Organization Admins: lahore.admin@cricket.test and events.admin@cricket.test / ChangeMe123!");
+  console.log("Super Admin: superadmin@cricket.test (dev password configured in seed)");
+  console.log("Organization Admins: lahore.admin@cricket.test, events.admin@cricket.test");
+  console.log("Team Manager (Lahore Lions): manager.lions@cricket.test");
 }
 
 main()
