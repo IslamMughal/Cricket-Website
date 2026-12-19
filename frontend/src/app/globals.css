@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-pitch-950: #062119;
+  --color-pitch-900: #0b3d2e;
+  --color-pitch-800: #0f5132;
+  --color-pitch-600: #059669;
+  --color-pitch-500: #10b981;
+  --color-pitch-100: #d1fae5;
+  --color-pitch-50: #ecfdf5;
+  --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
