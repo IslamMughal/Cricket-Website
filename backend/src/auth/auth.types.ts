@@ -14,6 +14,7 @@ export interface OrganizationMembershipSummary {
   organizationName: string;
   organizationSlug: string;
   role: string;
+  permissions?: string[];
 }
 
 export interface TeamAssignmentSummary {
@@ -31,6 +32,7 @@ export interface AuthenticatedUser {
   avatarUrl: string | null;
   status: string;
   sessionId: string;
+  playerId: string | null;
   roles: string[];
   permissions: string[];
   organizations: OrganizationMembershipSummary[];
@@ -48,6 +50,7 @@ export interface PublicUserProfile {
   phone: string | null;
   avatarUrl: string | null;
   status: string;
+  playerId: string | null;
   roles: string[];
   permissions: string[];
   organizations: OrganizationMembershipSummary[];

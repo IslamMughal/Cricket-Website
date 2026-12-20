@@ -1,19 +1,19 @@
 import type { NextConfig } from "next";
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
+const rawApiUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://localhost:3000";
+const backendOrigin = rawApiUrl.replace(/\/api\/v1$/, "");
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   devIndicators: {
     position: "bottom-right",
   },
-  // Proxy /api/* requests to the NestJS backend during development when desired.
-  // Direct requests can also use `src/lib/api.ts` with NEXT_PUBLIC_API_URL.
+  // Proxy /api/v1/* requests to the NestJS backend without stripping /api/v1.
   async rewrites() {
     return [
       {
-        source: "/api/:path*",
-        destination: `${apiUrl}/:path*`,
+        source: "/api/v1/:path*",
+        destination: `${backendOrigin}/api/v1/:path*`,
       },
     ];
   },

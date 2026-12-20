@@ -35,6 +35,34 @@ export class TenantScopeService {
     return user.managedTeams.map((team) => team.teamId);
   }
 
+  /**
+   * Verifies that the user holds an active ORGANIZATION_ADMIN membership in
+   * the specific target organization AND that this membership's role grants
+   * the requested permission code. Never leaks permissions across orgs and
+   * never treats a global TEAM_MANAGER role as an organization admin.
+   */
+  hasOrgPermission(
+    user: AuthenticatedUser,
+    organizationId: string,
+    permissionCode: string,
+  ): boolean {
+    if (this.isSuperAdmin(user)) {
+      return true;
+    }
+
+    const membership = user.organizations.find(
+      (org) =>
+        org.organizationId === organizationId &&
+        org.role === RoleName.ORGANIZATION_ADMIN,
+    );
+
+    if (!membership || !Array.isArray(membership.permissions)) {
+      return false;
+    }
+
+    return membership.permissions.includes(permissionCode);
+  }
+
   assertOrganizationAccess(
     user: AuthenticatedUser,
     organizationId: string,

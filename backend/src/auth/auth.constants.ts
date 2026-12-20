@@ -2,6 +2,7 @@ export const RoleName = {
   SUPER_ADMIN: 'SUPER_ADMIN',
   ORGANIZATION_ADMIN: 'ORGANIZATION_ADMIN',
   TEAM_MANAGER: 'TEAM_MANAGER',
+  PLAYER: 'PLAYER',
 } as const;
 
 export type AppRole = (typeof RoleName)[keyof typeof RoleName];

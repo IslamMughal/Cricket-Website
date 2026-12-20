@@ -13,7 +13,7 @@ import {
 import { PageHeader } from "@/components/dashboard/PageHeader";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { useRole } from "@/components/dashboard/RoleContext";
+import { useAuth } from "@/components/auth/AuthContext";
 import {
   MATCHES,
   ORGANIZATIONS,
@@ -24,8 +24,17 @@ import {
 import { ROLE_META } from "@/lib/roles";
 
 export default function DashboardOverviewPage() {
-  const { role } = useRole();
+  const { user, role } = useAuth();
   const meta = ROLE_META[role];
+  const firstName = (user?.fullName ?? meta.sampleUser).split(" ")[0];
+  const scopeText =
+    role === "SUPER_ADMIN"
+      ? meta.scopeSummary
+      : user && user.organizations.length > 0
+        ? user.organizations.map((o) => o.organizationName).join(", ")
+        : user && user.managedTeams.length > 0
+          ? user.managedTeams.map((t) => t.teamName).join(", ")
+          : meta.scopeSummary;
 
   const liveMatches = MATCHES.filter((m) => m.status === "LIVE");
   const upcomingMatches = MATCHES.filter((m) => m.status === "UPCOMING");
@@ -36,8 +45,8 @@ export default function DashboardOverviewPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       <PageHeader
-        title={`Welcome back, ${meta.sampleUser.split(" ")[0]}`}
-        description={`${meta.label} · ${meta.scopeSummary} — here is your live cricket operations snapshot.`}
+        title={`Welcome back, ${firstName}`}
+        description={`${meta.label} · ${scopeText} — here is your live cricket operations snapshot.`}
         action={
           <Link
             href="/dashboard/match-center"

@@ -61,6 +61,7 @@ function makeUser(overrides: Partial<AuthenticatedUser> = {}): AuthenticatedUser
     avatarUrl: null,
     status: 'active',
     sessionId: 'session-1',
+    playerId: null,
     roles: [RoleName.TEAM_MANAGER],
     permissions: [],
     organizations: [],
@@ -201,6 +202,7 @@ describe('AuthService', () => {
       ],
       organizationMembers_userId: [],
       teamManagers_userId: [],
+      players_userId: [],
     });
 
     const result = await authService.refresh(rawOld);
@@ -381,6 +383,133 @@ describe('RolesGuard & TenantScopeService', () => {
       ForbiddenException,
     );
     expect(scope.teamWhere(manager)).toEqual({ OR: [{ id: { in: ['team-1'] } }] });
+  });
+
+  it('scopes hasOrgPermission strictly to the target organization', () => {
+    const scope = new TenantScopeService({} as PrismaService);
+    const multiOrgUser = makeUser({
+      roles: [RoleName.ORGANIZATION_ADMIN, RoleName.TEAM_MANAGER],
+      permissions: ['tournaments:create', 'teams:approve'],
+      organizations: [
+        {
+          organizationId: 'org-a',
+          organizationName: 'Org A',
+          organizationSlug: 'org-a',
+          role: RoleName.ORGANIZATION_ADMIN,
+          permissions: ['tournaments:create', 'teams:approve'],
+        },
+        {
+          organizationId: 'org-b',
+          organizationName: 'Org B',
+          organizationSlug: 'org-b',
+          role: RoleName.TEAM_MANAGER,
+          permissions: ['teams:create', 'squads:manage'],
+        },
+      ],
+    });
+
+    expect(
+      scope.hasOrgPermission(multiOrgUser, 'org-a', 'tournaments:create'),
+    ).toBe(true);
+    expect(
+      scope.hasOrgPermission(multiOrgUser, 'org-a', 'organizations:create'),
+    ).toBe(false);
+    // Must NEVER leak Org A admin permissions into Org B
+    expect(
+      scope.hasOrgPermission(multiOrgUser, 'org-b', 'tournaments:create'),
+    ).toBe(false);
+    expect(
+      scope.hasOrgPermission(multiOrgUser, 'org-b', 'teams:approve'),
+    ).toBe(false);
+    // TEAM_MANAGER role in Org B must never grant org admin permissions
+    expect(
+      scope.hasOrgPermission(multiOrgUser, 'org-b', 'squads:manage'),
+    ).toBe(false);
+    // Unknown org denied
+    expect(
+      scope.hasOrgPermission(multiOrgUser, 'org-c', 'tournaments:create'),
+    ).toBe(false);
+
+    const superAdmin = makeUser({ roles: [RoleName.SUPER_ADMIN] });
+    expect(
+      scope.hasOrgPermission(superAdmin, 'org-b', 'organizations:create'),
+    ).toBe(true);
+  });
+
+  it('loads PLAYER role and linked playerId without leaking another player', async () => {
+    const prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValueOnce({
+          id: 'user-player-1',
+          fullName: 'Linked Player',
+          email: 'player1@cricket.test',
+          phone: null,
+          avatarUrl: null,
+          status: 'active',
+          userRoles_userId: [
+            {
+              roles_roleId: {
+                name: RoleName.PLAYER,
+                rolePermissions_roleId: [
+                  { permissions_permissionId: { code: 'players:update_own' } },
+                ],
+              },
+            },
+          ],
+          organizationMembers_userId: [],
+          teamManagers_userId: [],
+          players_userId: [{ id: 'player-uuid-own' }],
+        }),
+      },
+    } as unknown as PrismaService;
+
+    const svc = new AuthService(
+      prisma,
+      new JwtService({ secret: TEST_SECRET }),
+      createConfigService(),
+    );
+
+    const loaded = await svc.loadAuthenticatedUser('user-player-1', 'sess-p1');
+    expect(loaded).not.toBeNull();
+    expect(loaded?.roles).toEqual([RoleName.PLAYER]);
+    expect(loaded?.playerId).toBe('player-uuid-own');
+    expect(loaded?.permissions).toEqual(['players:update_own']);
+    expect(loaded?.permissions).not.toContain('organizations:create');
+  });
+
+  it('sets playerId to null for users without a linked player profile', async () => {
+    const prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValueOnce({
+          id: 'user-admin-1',
+          fullName: 'Admin Without Player',
+          email: 'admin@cricket.test',
+          phone: null,
+          avatarUrl: null,
+          status: 'active',
+          userRoles_userId: [
+            {
+              roles_roleId: {
+                name: RoleName.SUPER_ADMIN,
+                rolePermissions_roleId: [],
+              },
+            },
+          ],
+          organizationMembers_userId: [],
+          teamManagers_userId: [],
+          players_userId: [],
+        }),
+      },
+    } as unknown as PrismaService;
+
+    const svc = new AuthService(
+      prisma,
+      new JwtService({ secret: TEST_SECRET }),
+      createConfigService(),
+    );
+
+    const loaded = await svc.loadAuthenticatedUser('user-admin-1', 'sess-a1');
+    expect(loaded?.playerId).toBeNull();
   });
 });
 

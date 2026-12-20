@@ -31,12 +31,11 @@ export function RoleGuardBanner({
       <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
       <p>
         <strong className="font-semibold">
-          Preview Notice ({ROLE_META[role].label}):
+          Access Notice ({ROLE_META[role].label}):
         </strong>{" "}
-        {sectionName} is typically restricted to{" "}
-        <span className="font-medium">{allowedLabels}</span>. Once NestJS
-        authentication and RBAC guards are connected, unauthorized roles will be
-        scoped or redirected here.
+        {sectionName} is restricted to{" "}
+        <span className="font-medium">{allowedLabels}</span>. All data mutations
+        and protected API calls are enforced server-side by NestJS RBAC guards.
       </p>
     </div>
   );

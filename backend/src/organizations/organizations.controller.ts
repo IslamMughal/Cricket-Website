@@ -22,7 +22,7 @@ import { OrganizationsService } from './organizations.service.js';
 export class OrganizationsController {
   constructor(private readonly organizationsService: OrganizationsService) {}
 
-  @Roles(RoleName.SUPER_ADMIN)
+  @Roles(RoleName.SUPER_ADMIN, RoleName.ORGANIZATION_ADMIN)
   @Post()
   @HttpCode(HttpStatus.CREATED)
   create(

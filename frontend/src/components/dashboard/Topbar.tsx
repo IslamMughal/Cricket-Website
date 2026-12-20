@@ -1,10 +1,16 @@
 "use client";
 
-import { usePathname } from "next/navigation";
-import { Bell, Menu, Search, ShieldCheck } from "lucide-react";
-import { ALL_ROLES, DASHBOARD_NAV_ITEMS, ROLE_META } from "@/lib/roles";
-import type { UserRole } from "@/types/dashboard";
-import { useRole } from "./RoleContext";
+import { usePathname, useRouter } from "next/navigation";
+import { Bell, LogOut, Menu, Search, ShieldCheck } from "lucide-react";
+import { useAuth } from "@/components/auth/AuthContext";
+import { DASHBOARD_NAV_ITEMS, ROLE_META } from "@/lib/roles";
+
+function getInitials(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 interface TopbarProps {
   onOpenMenu: () => void;
@@ -12,7 +18,8 @@ interface TopbarProps {
 
 export function Topbar({ onOpenMenu }: TopbarProps) {
   const pathname = usePathname();
-  const { role, setRole } = useRole();
+  const router = useRouter();
+  const { user, role, logout } = useAuth();
   const meta = ROLE_META[role];
 
   const currentNav =
@@ -21,6 +28,14 @@ export function Topbar({ onOpenMenu }: TopbarProps) {
         ? pathname === "/dashboard"
         : pathname === item.href || pathname.startsWith(`${item.href}/`),
     ) ?? DASHBOARD_NAV_ITEMS[0];
+
+  const displayName = user?.fullName ?? meta.sampleUser;
+  const initials = user ? getInitials(user.fullName) : meta.initials;
+
+  async function handleLogout() {
+    await logout();
+    router.replace("/login");
+  }
 
   return (
     <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md sm:px-6 lg:px-8">
@@ -39,7 +54,7 @@ export function Topbar({ onOpenMenu }: TopbarProps) {
             {currentNav.label}
           </p>
           <p className="hidden truncate text-xs text-slate-500 sm:block">
-            CreaseHub Console · Sample Data Preview
+            CreaseHub Console · Authenticated Session
           </p>
         </div>
       </div>
@@ -58,25 +73,12 @@ export function Topbar({ onOpenMenu }: TopbarProps) {
           />
         </div>
 
-        {/* Role preview switcher */}
-        <label className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-pitch-900">
+        {/* Authenticated role badge (read-only, derived from backend session) */}
+        <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-pitch-900">
           <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-pitch-600" />
-          <span className="hidden sm:inline text-slate-600">Role:</span>
-          <select
-            id="role-preview-select"
-            name="role"
-            value={role}
-            onChange={(e) => setRole(e.target.value as UserRole)}
-            aria-label="Preview user role"
-            className="cursor-pointer bg-transparent font-semibold text-pitch-900 focus:outline-none"
-          >
-            {ALL_ROLES.map((r) => (
-              <option key={r} value={r}>
-                {ROLE_META[r].shortLabel}
-              </option>
-            ))}
-          </select>
-        </label>
+          <span className="hidden sm:inline">{meta.label}</span>
+          <span className="sm:hidden">{meta.shortLabel}</span>
+        </span>
 
         <button
           type="button"
@@ -87,11 +89,22 @@ export function Topbar({ onOpenMenu }: TopbarProps) {
           <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-500" />
         </button>
 
+        <button
+          type="button"
+          onClick={() => void handleLogout()}
+          title="Sign out"
+          aria-label="Sign out"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Sign out</span>
+        </button>
+
         <div
-          title={`${meta.sampleUser} (${meta.label})`}
+          title={`${displayName} (${meta.label})`}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-pitch-900 text-xs font-bold text-emerald-300"
         >
-          {meta.initials}
+          {initials}
         </div>
       </div>
     </header>

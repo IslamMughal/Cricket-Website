@@ -33,7 +33,13 @@ model User {
   tournaments_createdBy Tournament[] @relation("fk_tournaments_creator")
   teams_createdBy Team[] @relation("fk_teams_creator")
   players_userId Player[] @relation("fk_players_user")
+  players_verifiedBy Player[] @relation("fk_players_verifier")
   teamManagers_userId TeamManager[] @relation("fk_team_managers_user")
+  teamApprovalRequests_requestedBy TeamApprovalRequest[] @relation("fk_team_approval_requests_requester")
+  teamApprovalRequests_reviewedBy TeamApprovalRequest[] @relation("fk_team_approval_requests_reviewer")
+  teamInvitations_invitedBy TeamInvitation[] @relation("fk_team_invitations_inviter")
+  teamJoinRequests_requestedBy TeamJoinRequest[] @relation("fk_team_join_requests_requester")
+  teamJoinRequests_reviewedBy TeamJoinRequest[] @relation("fk_team_join_requests_reviewer")
   teamStaff_userId TeamStaff[] @relation("fk_team_staff_user")
   playerDocuments_verifiedBy PlayerDocument[] @relation("fk_player_documents_verifier")
   tournamentTeamRegistrations_submittedBy TournamentTeamRegistration[] @relation("fk_registrations_submitter")
@@ -142,6 +148,7 @@ model Organization {
   organizationSubscriptions_organizationId OrganizationSubscription[] @relation("fk_org_subscriptions_org")
   tournaments_organizationId Tournament[] @relation("fk_tournaments_org")
   teams_organizationId Team[] @relation("fk_teams_org")
+  teamApprovalRequests_assignedOrganizationId TeamApprovalRequest[] @relation("fk_team_approval_requests_assigned_org")
   venues_organizationId Venue[] @relation("fk_venues_org")
   notifications_organizationId Notification[] @relation("fk_notifications_org")
   auditLogs_organizationId AuditLog[] @relation("fk_audit_logs_org")
@@ -351,6 +358,9 @@ model Team {
   users_createdBy User? @relation("fk_teams_creator", fields: [createdBy], references: [id], onDelete: SetNull)
   teamPlayers_teamId TeamPlayer[] @relation("fk_team_players_team")
   teamManagers_teamId TeamManager[] @relation("fk_team_managers_team")
+  teamApprovalRequests_teamId TeamApprovalRequest[] @relation("fk_team_approval_requests_team")
+  teamInvitations_teamId TeamInvitation[] @relation("fk_team_invitations_team")
+  teamJoinRequests_teamId TeamJoinRequest[] @relation("fk_team_join_requests_team")
   teamStaff_teamId TeamStaff[] @relation("fk_team_staff_team")
   tournamentTeamRegistrations_teamId TournamentTeamRegistration[] @relation("fk_registrations_team")
   tournamentTeams_teamId TournamentTeam[] @relation("fk_tournament_teams_team")
@@ -370,10 +380,15 @@ model Player {
   playingRole String? @db.VarChar(30) @map("playing_role")
   nationality String? @db.VarChar(80)
   profilePhotoUrl String? @db.Text @map("profile_photo_url")
+  verifiedAt DateTime? @db.Timestamptz(6) @map("verified_at")
+  verifiedBy String? @db.Uuid @map("verified_by")
   createdAt DateTime @db.Timestamptz(6) @default(now()) @map("created_at")
   updatedAt DateTime @db.Timestamptz(6) @default(now()) @map("updated_at")
   users_userId User? @relation("fk_players_user", fields: [userId], references: [id], onDelete: SetNull)
+  users_verifiedBy User? @relation("fk_players_verifier", fields: [verifiedBy], references: [id], onDelete: SetNull)
   teamPlayers_playerId TeamPlayer[] @relation("fk_team_players_player")
+  teamInvitations_invitedPlayerId TeamInvitation[] @relation("fk_team_invitations_player")
+  teamJoinRequests_playerId TeamJoinRequest[] @relation("fk_team_join_requests_player")
   playerDocuments_playerId PlayerDocument[] @relation("fk_player_documents_player")
   playerEmergencyContacts_playerId PlayerEmergencyContact[] @relation("fk_player_contacts_player")
   registrationPlayers_playerId RegistrationPlayer[] @relation("fk_registration_players_player")
@@ -409,6 +424,67 @@ model TeamPlayer {
   players_playerId Player @relation("fk_team_players_player", fields: [playerId], references: [id], onDelete: NoAction)
   @@index([playerId])
   @@map("team_players")
+}
+
+model TeamApprovalRequest {
+  id String @db.Uuid @default(dbgenerated("gen_random_uuid()")) @id
+  teamId String @db.Uuid @map("team_id")
+  requestedBy String @db.Uuid @map("requested_by")
+  assignedOrganizationId String? @db.Uuid @map("assigned_organization_id")
+  status String @db.VarChar(30) @default("pending_super_admin")
+  notes String? @db.Text
+  reviewNotes String? @db.Text @map("review_notes")
+  reviewedBy String? @db.Uuid @map("reviewed_by")
+  submittedAt DateTime @db.Timestamptz(6) @default(now()) @map("submitted_at")
+  reviewedAt DateTime? @db.Timestamptz(6) @map("reviewed_at")
+  teams_teamId Team @relation("fk_team_approval_requests_team", fields: [teamId], references: [id], onDelete: NoAction)
+  users_requestedBy User @relation("fk_team_approval_requests_requester", fields: [requestedBy], references: [id], onDelete: NoAction)
+  organizations_assignedOrganizationId Organization? @relation("fk_team_approval_requests_assigned_org", fields: [assignedOrganizationId], references: [id], onDelete: SetNull)
+  users_reviewedBy User? @relation("fk_team_approval_requests_reviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  @@index([teamId])
+  @@index([status, submittedAt])
+  @@index([assignedOrganizationId, status])
+  @@map("team_approval_requests")
+}
+
+model TeamInvitation {
+  id String @db.Uuid @default(dbgenerated("gen_random_uuid()")) @id
+  teamId String @db.Uuid @map("team_id")
+  invitedEmail String @db.VarChar(255) @map("invited_email")
+  invitedPlayerId String? @db.Uuid @map("invited_player_id")
+  invitedBy String @db.Uuid @map("invited_by")
+  tokenHash String @db.Text @map("token_hash") @unique
+  status String @db.VarChar(20) @default("pending")
+  expiresAt DateTime @db.Timestamptz(6) @map("expires_at")
+  respondedAt DateTime? @db.Timestamptz(6) @map("responded_at")
+  createdAt DateTime @db.Timestamptz(6) @default(now()) @map("created_at")
+  teams_teamId Team @relation("fk_team_invitations_team", fields: [teamId], references: [id], onDelete: NoAction)
+  players_invitedPlayerId Player? @relation("fk_team_invitations_player", fields: [invitedPlayerId], references: [id], onDelete: SetNull)
+  users_invitedBy User @relation("fk_team_invitations_inviter", fields: [invitedBy], references: [id], onDelete: NoAction)
+  @@index([teamId, status])
+  @@index([invitedEmail, status])
+  @@index([invitedPlayerId, status])
+  @@map("team_invitations")
+}
+
+model TeamJoinRequest {
+  id String @db.Uuid @default(dbgenerated("gen_random_uuid()")) @id
+  teamId String @db.Uuid @map("team_id")
+  playerId String @db.Uuid @map("player_id")
+  requestedBy String @db.Uuid @map("requested_by")
+  message String? @db.Text
+  status String @db.VarChar(20) @default("pending")
+  reviewedBy String? @db.Uuid @map("reviewed_by")
+  reviewedAt DateTime? @db.Timestamptz(6) @map("reviewed_at")
+  reviewNotes String? @db.Text @map("review_notes")
+  createdAt DateTime @db.Timestamptz(6) @default(now()) @map("created_at")
+  teams_teamId Team @relation("fk_team_join_requests_team", fields: [teamId], references: [id], onDelete: NoAction)
+  players_playerId Player @relation("fk_team_join_requests_player", fields: [playerId], references: [id], onDelete: NoAction)
+  users_requestedBy User @relation("fk_team_join_requests_requester", fields: [requestedBy], references: [id], onDelete: NoAction)
+  users_reviewedBy User? @relation("fk_team_join_requests_reviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  @@index([teamId, status])
+  @@index([playerId, status])
+  @@map("team_join_requests")
 }
 
 model TeamManager {

@@ -1,29 +1,22 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { useAuth } from "@/components/auth/AuthContext";
 import type { UserRole } from "@/types/dashboard";
 
 interface RoleContextValue {
   role: UserRole;
-  setRole: (role: UserRole) => void;
 }
 
-const RoleContext = createContext<RoleContextValue | null>(null);
-
+/**
+ * Provides the authenticated user's actual backend role to dashboard components.
+ * The previous client-side SUPER_ADMIN preview toggle has been removed.
+ */
 export function RoleProvider({ children }: { children: ReactNode }) {
-  const [role, setRole] = useState<UserRole>("SUPER_ADMIN");
-
-  return (
-    <RoleContext.Provider value={{ role, setRole }}>
-      {children}
-    </RoleContext.Provider>
-  );
+  return <>{children}</>;
 }
 
 export function useRole(): RoleContextValue {
-  const context = useContext(RoleContext);
-  if (!context) {
-    throw new Error("useRole must be used within a RoleProvider");
-  }
-  return context;
+  const { role } = useAuth();
+  return { role };
 }

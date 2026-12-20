@@ -38,7 +38,7 @@ export const ROLE_META: Record<UserRole, RoleMeta> = {
     shortLabel: "Team Manager",
     description: "Manages squad rosters, player availability, fixtures, and team statistics.",
     sampleUser: "Usman Tariq",
-    sampleEmail: "manager@strikers.test",
+    sampleEmail: "manager.lions@cricket.test",
     initials: "UT",
     scopeSummary: "Lahore Strikers Squad",
   },
@@ -61,7 +61,7 @@ export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
     label: "Organizations",
     href: "/dashboard/organizations",
     icon: "building2",
-    allowedRoles: ["SUPER_ADMIN"],
+    allowedRoles: ["SUPER_ADMIN", "ORGANIZATION_ADMIN"],
   },
   {
     label: "Tournaments",

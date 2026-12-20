@@ -1,11 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  ConflictException,
   Injectable,
   InternalServerErrorException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import type { CookieOptions } from 'express';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -13,6 +15,7 @@ import {
   DEFAULT_ACCESS_TOKEN_TTL,
   DEFAULT_REFRESH_COOKIE_NAME,
   DEFAULT_REFRESH_TOKEN_DAYS,
+  RoleName,
 } from './auth.constants.js';
 import type {
   AuthTokenResponse,
@@ -21,6 +24,18 @@ import type {
   PublicUserProfile,
 } from './auth.types.js';
 import type { LoginDto } from './dto/login.dto.js';
+import type { RegisterOrganizerDto } from './dto/register-organizer.dto.js';
+import type { RegisterPlayerDto } from './dto/register-player.dto.js';
+import type { RegisterTeamManagerDto } from './dto/register-team-manager.dto.js';
+
+const BCRYPT_ROUNDS = 12;
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2002'
+  );
+}
 
 export interface LoginContext {
   userAgent?: string;
@@ -169,6 +184,12 @@ export class AuthService {
             },
           },
         },
+        players_userId: {
+          take: 1,
+          select: {
+            id: true,
+          },
+        },
       },
     });
 
@@ -189,7 +210,9 @@ export class AuthService {
     const organizations = user.organizationMembers_userId
       .filter((m) => m.organizations_organizationId.status === 'active')
       .map((m) => {
+        const orgPermissionSet = new Set<string>();
         for (const rp of m.roles_roleId.rolePermissions_roleId) {
+          orgPermissionSet.add(rp.permissions_permissionId.code);
           permissionSet.add(rp.permissions_permissionId.code);
         }
         return {
@@ -197,6 +220,7 @@ export class AuthService {
           organizationName: m.organizations_organizationId.name,
           organizationSlug: m.organizations_organizationId.slug,
           role: m.roles_roleId.name,
+          permissions: Array.from(orgPermissionSet),
         };
       });
 
@@ -215,6 +239,7 @@ export class AuthService {
       avatarUrl: user.avatarUrl,
       status: user.status,
       sessionId,
+      playerId: user.players_userId?.[0]?.id ?? null,
       roles: Array.from(roleSet),
       permissions: Array.from(permissionSet),
       organizations,
@@ -230,9 +255,16 @@ export class AuthService {
       phone: user.phone,
       avatarUrl: user.avatarUrl,
       status: user.status,
+      playerId: user.playerId,
       roles: user.roles,
       permissions: user.permissions,
-      organizations: user.organizations,
+      organizations: user.organizations.map((org) => ({
+        organizationId: org.organizationId,
+        organizationName: org.organizationName,
+        organizationSlug: org.organizationSlug,
+        role: org.role,
+        ...(org.permissions ? { permissions: org.permissions } : {}),
+      })),
       managedTeams: user.managedTeams,
     };
   }
@@ -444,5 +476,285 @@ export class AuthService {
 
   getMe(user: AuthenticatedUser): PublicUserProfile {
     return this.toPublicProfile(user);
+  }
+
+  async registerTeamManager(dto: RegisterTeamManagerDto) {
+    const normalizedEmail = dto.email.trim().toLowerCase();
+    const fullName = dto.fullName.trim();
+    const phone = dto.phone?.trim() || null;
+
+    const existing = await this.prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ConflictException(
+        'An account with this email address already exists',
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
+
+    try {
+      const user = await this.prisma.$transaction(async (tx) => {
+        const role = await tx.role.findUnique({
+          where: { name: RoleName.TEAM_MANAGER },
+          select: { id: true, name: true },
+        });
+        if (!role) {
+          throw new InternalServerErrorException(
+            'Required role TEAM_MANAGER is not configured',
+          );
+        }
+
+        const created = await tx.user.create({
+          data: {
+            fullName,
+            email: normalizedEmail,
+            phone,
+            passwordHash,
+            status: 'active',
+            emailVerifiedAt: null,
+          },
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            status: true,
+            emailVerifiedAt: true,
+            createdAt: true,
+          },
+        });
+
+        await tx.userRole.create({
+          data: {
+            userId: created.id,
+            roleId: role.id,
+          },
+        });
+
+        return created;
+      });
+
+      return {
+        user: {
+          ...user,
+          roles: [RoleName.TEAM_MANAGER],
+          playerId: null,
+        },
+        emailVerificationRequired: false,
+        emailVerified: false,
+      };
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        throw new ConflictException(
+          'An account with this email address already exists',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async registerPlayer(dto: RegisterPlayerDto) {
+    const normalizedEmail = dto.email.trim().toLowerCase();
+    const fullName = dto.fullName.trim();
+    const phone = dto.phone?.trim() || null;
+
+    const existing = await this.prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ConflictException(
+        'An account with this email address already exists',
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
+
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        const role = await tx.role.findUnique({
+          where: { name: RoleName.PLAYER },
+          select: { id: true, name: true },
+        });
+        if (!role) {
+          throw new InternalServerErrorException(
+            'Required role PLAYER is not configured',
+          );
+        }
+
+        const createdUser = await tx.user.create({
+          data: {
+            fullName,
+            email: normalizedEmail,
+            phone,
+            passwordHash,
+            status: 'active',
+            emailVerifiedAt: null,
+          },
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            status: true,
+            emailVerifiedAt: true,
+            createdAt: true,
+          },
+        });
+
+        await tx.userRole.create({
+          data: {
+            userId: createdUser.id,
+            roleId: role.id,
+          },
+        });
+
+        const createdPlayer = await tx.player.create({
+          data: {
+            userId: createdUser.id,
+            fullName,
+            dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : null,
+            gender: dto.gender?.trim() || null,
+            battingStyle: dto.battingStyle?.trim() || null,
+            bowlingStyle: dto.bowlingStyle?.trim() || null,
+            playingRole: dto.playingRole?.trim() || null,
+            nationality: dto.nationality?.trim() || null,
+            verifiedAt: null,
+            verifiedBy: null,
+          },
+          select: {
+            id: true,
+            userId: true,
+            fullName: true,
+            dateOfBirth: true,
+            gender: true,
+            battingStyle: true,
+            bowlingStyle: true,
+            playingRole: true,
+            nationality: true,
+            verifiedAt: true,
+            createdAt: true,
+          },
+        });
+
+        return { createdUser, createdPlayer };
+      });
+
+      return {
+        user: {
+          ...result.createdUser,
+          roles: [RoleName.PLAYER],
+          playerId: result.createdPlayer.id,
+        },
+        player: result.createdPlayer,
+        emailVerificationRequired: false,
+        emailVerified: false,
+      };
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        throw new ConflictException(
+          'An account with this email address already exists',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async registerOrganizer(dto: RegisterOrganizerDto) {
+    const normalizedEmail = dto.email.trim().toLowerCase();
+    const fullName = dto.fullName.trim();
+    const phone = dto.phone?.trim() || null;
+
+    const existing = await this.prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ConflictException(
+        'An account with this email address already exists',
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
+
+    try {
+      const user = await this.prisma.$transaction(async (tx) => {
+        const role = await tx.role.findUnique({
+          where: { name: RoleName.ORGANIZATION_ADMIN },
+          select: { id: true, name: true },
+        });
+        if (!role) {
+          throw new InternalServerErrorException(
+            'Required role ORGANIZATION_ADMIN is not configured',
+          );
+        }
+
+        const created = await tx.user.create({
+          data: {
+            fullName,
+            email: normalizedEmail,
+            phone,
+            passwordHash,
+            status: 'active',
+            emailVerifiedAt: null,
+          },
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            status: true,
+            emailVerifiedAt: true,
+            createdAt: true,
+          },
+        });
+
+        await tx.userRole.create({
+          data: {
+            userId: created.id,
+            roleId: role.id,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            organizationId: null,
+            userId: created.id,
+            action: 'organizer.self_registered',
+            entityType: 'user',
+            entityId: created.id,
+            newValues: {
+              email: created.email,
+              role: RoleName.ORGANIZATION_ADMIN,
+              requiresSuperAdminApproval: false,
+            },
+          },
+        });
+
+        return created;
+      });
+
+      return {
+        user: {
+          ...user,
+          roles: [RoleName.ORGANIZATION_ADMIN],
+          playerId: null,
+          organizations: [],
+        },
+        emailVerificationRequired: false,
+        emailVerified: false,
+        requiresOrganizationOnboarding: true,
+      };
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        throw new ConflictException(
+          'An account with this email address already exists',
+        );
+      }
+      throw error;
+    }
   }
 }

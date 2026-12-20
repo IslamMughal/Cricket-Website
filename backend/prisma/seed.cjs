@@ -20,6 +20,7 @@ const ids = {
   roleSuper: "30000000-0000-4000-8000-000000000001",
   roleOrg: "30000000-0000-4000-8000-000000000002",
   roleTeamManager: "30000000-0000-4000-8000-000000000003",
+  rolePlayer: "30000000-0000-4000-8000-000000000004",
   tournament1: "40000000-0000-4000-8000-000000000001",
   tournament2: "40000000-0000-4000-8000-000000000002",
   venue1: "50000000-0000-4000-8000-000000000001",
@@ -69,6 +70,155 @@ async function main() {
     update: { description: "Manages assigned team squad and fixtures", isSystem: true },
     create: { id: ids.roleTeamManager, name: "TEAM_MANAGER", description: "Manages assigned team squad and fixtures", isSystem: true },
   });
+  const playerRole = await prisma.role.upsert({
+    where: { name: "PLAYER" },
+    update: { description: "Individual player managing own profile and team participation", isSystem: true },
+    create: { id: ids.rolePlayer, name: "PLAYER", description: "Individual player managing own profile and team participation", isSystem: true },
+  });
+
+  // Granular permissions (resource:action) — idempotent via unique code
+  const permissionDefinitions = [
+    { code: "organizations:create", description: "Create organizations" },
+    { code: "organizations:read", description: "View organizations within scope" },
+    { code: "organizations:update", description: "Update organization profile details" },
+    { code: "organizations:status", description: "Change organization status" },
+    { code: "users:read", description: "View platform user accounts" },
+    { code: "organizers:manage", description: "Create and assign Organizer accounts" },
+    { code: "roles:assign", description: "Assign roles to users" },
+    { code: "permissions:manage", description: "Manage permission definitions and mappings" },
+    { code: "tournaments:create", description: "Create tournaments" },
+    { code: "tournaments:read", description: "View tournaments" },
+    { code: "tournaments:update", description: "Update tournament details and settings" },
+    { code: "tournaments:archive", description: "Archive tournaments" },
+    { code: "tournaments:publish", description: "Publish tournaments" },
+    { code: "venues:create", description: "Create venues" },
+    { code: "venues:read", description: "View venues" },
+    { code: "venues:update", description: "Update venue details" },
+    { code: "venues:archive", description: "Archive venues" },
+    { code: "teams:create", description: "Create teams" },
+    { code: "teams:read", description: "View teams within scope" },
+    { code: "teams:update", description: "Update team details" },
+    { code: "teams:submit", description: "Submit team for approval" },
+    { code: "teams:approve", description: "Approve or reject team approval requests" },
+    { code: "teams:assign_org", description: "Assign or route teams to organizations" },
+    { code: "teams:archive", description: "Archive teams safely without deleting history" },
+    { code: "squads:read", description: "View team squads" },
+    { code: "squads:manage", description: "Manage team squad memberships" },
+    { code: "players:read", description: "View player profiles within scope" },
+    { code: "players:update_own", description: "Update own editable player profile fields" },
+    { code: "players:verify", description: "Verify player identity information" },
+    { code: "team_invitations:manage", description: "Send and revoke team invitations" },
+    { code: "team_invitations:respond", description: "Accept or decline own team invitations" },
+    { code: "team_join_requests:create", description: "Submit or cancel own team join requests" },
+    { code: "team_join_requests:review", description: "Review and approve/reject team join requests" },
+    { code: "registrations:submit", description: "Submit tournament team registrations" },
+    { code: "registrations:review", description: "Approve or reject tournament registrations" },
+    { code: "registrations:read", description: "View tournament registrations" },
+    { code: "matches:manage", description: "Create and schedule matches and officials" },
+    { code: "matches:read", description: "View matches and fixtures" },
+    { code: "scoring:record", description: "Record live ball-by-ball match scoring" },
+    { code: "scoring:finalize", description: "Finalize match results and scores" },
+    { code: "reports:platform", description: "View platform-wide reports and statistics" },
+    { code: "reports:org", description: "View organization-scoped reports and statistics" },
+    { code: "reports:team", description: "View team-scoped reports and statistics" },
+    { code: "reports:own", description: "View own player statistics" },
+    { code: "platform_settings:manage", description: "Manage global platform settings" },
+  ];
+
+  const permissionByCode = new Map();
+  for (const def of permissionDefinitions) {
+    const perm = await prisma.permission.upsert({
+      where: { code: def.code },
+      update: { description: def.description },
+      create: def,
+    });
+    permissionByCode.set(def.code, perm);
+  }
+
+  const rolePermissionMap = [
+    [superRole.id, permissionDefinitions.map((p) => p.code)],
+    [
+      orgRole.id,
+      [
+        "organizations:read",
+        "organizations:update",
+        "tournaments:create",
+        "tournaments:read",
+        "tournaments:update",
+        "tournaments:archive",
+        "tournaments:publish",
+        "venues:create",
+        "venues:read",
+        "venues:update",
+        "venues:archive",
+        "teams:create",
+        "teams:read",
+        "teams:update",
+        "teams:approve",
+        "teams:archive",
+        "squads:read",
+        "squads:manage",
+        "players:read",
+        "players:verify",
+        "team_invitations:manage",
+        "team_join_requests:review",
+        "registrations:submit",
+        "registrations:review",
+        "registrations:read",
+        "matches:manage",
+        "matches:read",
+        "scoring:record",
+        "scoring:finalize",
+        "reports:org",
+      ],
+    ],
+    [
+      teamManagerRole.id,
+      [
+        "tournaments:read",
+        "venues:read",
+        "teams:create",
+        "teams:read",
+        "teams:update",
+        "teams:submit",
+        "squads:read",
+        "squads:manage",
+        "players:read",
+        "team_invitations:manage",
+        "team_join_requests:review",
+        "registrations:submit",
+        "registrations:read",
+        "matches:read",
+        "reports:team",
+      ],
+    ],
+    [
+      playerRole.id,
+      [
+        "tournaments:read",
+        "teams:read",
+        "squads:read",
+        "players:read",
+        "players:update_own",
+        "team_invitations:respond",
+        "team_join_requests:create",
+        "matches:read",
+        "reports:own",
+      ],
+    ],
+  ];
+
+  for (const [roleId, codes] of rolePermissionMap) {
+    for (const code of codes) {
+      const perm = permissionByCode.get(code);
+      if (!perm) continue;
+      await prisma.rolePermission.upsert({
+        where: { roleId_permissionId: { roleId, permissionId: perm.id } },
+        update: {},
+        create: { roleId, permissionId: perm.id },
+      });
+    }
+  }
 
   const users = [
     { id: ids.admin, fullName: "Platform Super Admin", email: "superadmin@cricket.test", phone: "+923001000001" },

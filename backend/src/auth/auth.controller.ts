@@ -20,6 +20,9 @@ import type {
 import { CurrentUser } from './decorators/current-user.decorator.js';
 import { Public } from './decorators/public.decorator.js';
 import { LoginDto } from './dto/login.dto.js';
+import { RegisterOrganizerDto } from './dto/register-organizer.dto.js';
+import { RegisterPlayerDto } from './dto/register-player.dto.js';
+import { RegisterTeamManagerDto } from './dto/register-team-manager.dto.js';
 import { OriginGuard } from './guards/origin.guard.js';
 
 @Controller('auth')
@@ -100,5 +103,29 @@ export class AuthController {
   @Get('me')
   getMe(@CurrentUser() user: AuthenticatedUser): PublicUserProfile {
     return this.authService.getMe(user);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('register/team-manager')
+  @HttpCode(HttpStatus.CREATED)
+  registerTeamManager(@Body() dto: RegisterTeamManagerDto) {
+    return this.authService.registerTeamManager(dto);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('register/player')
+  @HttpCode(HttpStatus.CREATED)
+  registerPlayer(@Body() dto: RegisterPlayerDto) {
+    return this.authService.registerPlayer(dto);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('register/organizer')
+  @HttpCode(HttpStatus.CREATED)
+  registerOrganizer(@Body() dto: RegisterOrganizerDto) {
+    return this.authService.registerOrganizer(dto);
   }
 }

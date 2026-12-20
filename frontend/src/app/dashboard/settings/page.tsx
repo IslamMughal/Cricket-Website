@@ -3,13 +3,23 @@
 import { Server, ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/dashboard/PageHeader";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { useRole } from "@/components/dashboard/RoleContext";
+import { useAuth } from "@/components/auth/AuthContext";
 import { API_BASE_URL } from "@/lib/api";
 import { PERMISSION_MATRIX, ROLE_META } from "@/lib/roles";
 
 export default function SettingsPage() {
-  const { role } = useRole();
+  const { user, role, isAuthenticated } = useAuth();
   const meta = ROLE_META[role];
+  const displayName = user?.fullName ?? meta.sampleUser;
+  const displayEmail = user?.email ?? meta.sampleEmail;
+  const scopeSummary =
+    role === "SUPER_ADMIN"
+      ? meta.scopeSummary
+      : user && user.organizations.length > 0
+        ? user.organizations.map((o) => o.organizationName).join(", ")
+        : user && user.managedTeams.length > 0
+          ? user.managedTeams.map((t) => t.teamName).join(", ")
+          : meta.scopeSummary;
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -22,10 +32,10 @@ export default function SettingsPage() {
         {/* Profile summary */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
           <h2 className="text-base font-bold text-slate-900">
-            Active Role Preview
+            Authenticated Account
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Switch roles anytime using the selector in the top navigation bar.
+            Loaded from the NestJS backend session via <code>/auth/me</code>.
           </p>
 
           <dl className="mt-5 space-y-3 text-sm">
@@ -36,19 +46,19 @@ export default function SettingsPage() {
               </dd>
             </div>
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <dt className="text-slate-500">Sample User</dt>
+              <dt className="text-slate-500">User</dt>
               <dd className="font-semibold text-slate-900">
-                {meta.sampleUser}
+                {displayName}
               </dd>
             </div>
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <dt className="text-slate-500">Email</dt>
-              <dd className="text-slate-700">{meta.sampleEmail}</dd>
+              <dd className="text-slate-700">{displayEmail}</dd>
             </div>
             <div className="flex items-center justify-between">
               <dt className="text-slate-500">Data Scope</dt>
               <dd className="font-medium text-pitch-800">
-                {meta.scopeSummary}
+                {scopeSummary}
               </dd>
             </div>
           </dl>
@@ -80,11 +90,14 @@ export default function SettingsPage() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <dt className="text-slate-500">Authentication</dt>
               <dd>
-                <StatusBadge label="Not Connected" tone="amber" />
+                <StatusBadge
+                  label={isAuthenticated ? "Connected" : "Not Connected"}
+                  tone={isAuthenticated ? "emerald" : "amber"}
+                />
               </dd>
             </div>
             <div className="flex items-center justify-between">
-              <dt className="text-slate-500">Data Source</dt>
+              <dt className="text-slate-500">Dashboard Data</dt>
               <dd>
                 <StatusBadge label="Sample Data" tone="slate" />
               </dd>

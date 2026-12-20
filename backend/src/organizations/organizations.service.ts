@@ -1,9 +1,11 @@
 import {
   ConflictException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { RoleName } from '../auth/auth.constants.js';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { TenantScopeService } from '../auth/tenant-scope.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -68,19 +70,92 @@ export class OrganizationsService {
   ) {}
 
   async create(dto: CreateOrganizationDto, user: AuthenticatedUser) {
+    const isSuperAdmin = this.tenantScope.isSuperAdmin(user);
+
     try {
-      const created = await this.prisma.organization.create({
-        data: {
-          name: dto.name.trim(),
-          slug: dto.slug.trim().toLowerCase(),
-          description: dto.description?.trim() ?? null,
-          logoUrl: dto.logoUrl?.trim() ?? null,
-          contactEmail: dto.contactEmail?.trim().toLowerCase() ?? null,
-          contactPhone: dto.contactPhone?.trim() ?? null,
-          status: 'active',
-          createdBy: user.id,
-        },
-        select: ORGANIZATION_SELECT,
+      const created = await this.prisma.$transaction(async (tx) => {
+        const org = await tx.organization.create({
+          data: {
+            name: dto.name.trim(),
+            slug: dto.slug.trim().toLowerCase(),
+            description: dto.description?.trim() ?? null,
+            logoUrl: dto.logoUrl?.trim() ?? null,
+            contactEmail: dto.contactEmail?.trim().toLowerCase() ?? null,
+            contactPhone: dto.contactPhone?.trim() ?? null,
+            status: 'active',
+            createdBy: user.id,
+          },
+          select: ORGANIZATION_SELECT,
+        });
+
+        let assignedMembershipId: string | null = null;
+        if (!isSuperAdmin) {
+          const orgRole = await tx.role.findUnique({
+            where: { name: RoleName.ORGANIZATION_ADMIN },
+            select: { id: true },
+          });
+          if (!orgRole) {
+            throw new InternalServerErrorException(
+              'Required role ORGANIZATION_ADMIN is not configured',
+            );
+          }
+
+          const membership = await tx.organizationMember.create({
+            data: {
+              organizationId: org.id,
+              userId: user.id,
+              roleId: orgRole.id,
+              status: 'active',
+              joinedAt: new Date(),
+            },
+            select: { id: true },
+          });
+          assignedMembershipId = membership.id;
+
+          await tx.auditLog.create({
+            data: {
+              organizationId: org.id,
+              userId: user.id,
+              action: 'organization.membership_assigned',
+              entityType: 'organization_member',
+              entityId: membership.id,
+              newValues: {
+                organizationId: org.id,
+                memberUserId: user.id,
+                role: RoleName.ORGANIZATION_ADMIN,
+                status: 'active',
+                source: 'organizer_onboarding',
+              },
+            },
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            organizationId: org.id,
+            userId: user.id,
+            action: 'organization.created',
+            entityType: 'organization',
+            entityId: org.id,
+            newValues: {
+              id: org.id,
+              name: org.name,
+              slug: org.slug,
+              status: org.status,
+              createdBy: user.id,
+              ownerMembershipId: assignedMembershipId,
+            },
+          },
+        });
+
+        if (!isSuperAdmin) {
+          return tx.organization.findUniqueOrThrow({
+            where: { id: org.id },
+            select: ORGANIZATION_SELECT,
+          });
+        }
+
+        return org;
       });
 
       return formatOrganization(created);

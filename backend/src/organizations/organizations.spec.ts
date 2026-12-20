@@ -33,6 +33,7 @@ function makeUser(overrides: Partial<AuthenticatedUser> = {}): AuthenticatedUser
     avatarUrl: null,
     status: 'active',
     sessionId: 'session-1',
+    playerId: null,
     roles: [RoleName.TEAM_MANAGER],
     permissions: [],
     organizations: [],
@@ -87,8 +88,19 @@ describe('OrganizationsService', () => {
       create: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
       findUnique: ReturnType<typeof vi.fn>;
+      findUniqueOrThrow: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
     };
+    role: {
+      findUnique: ReturnType<typeof vi.fn>;
+    };
+    organizationMember: {
+      create: ReturnType<typeof vi.fn>;
+    };
+    auditLog: {
+      create: ReturnType<typeof vi.fn>;
+    };
+    $transaction: ReturnType<typeof vi.fn>;
   };
   let tenantScope: TenantScopeService;
   let service: OrganizationsService;
@@ -123,8 +135,21 @@ describe('OrganizationsService', () => {
         create: vi.fn(),
         findMany: vi.fn(),
         findUnique: vi.fn(),
+        findUniqueOrThrow: vi.fn(),
         update: vi.fn(),
       },
+      role: {
+        findUnique: vi.fn(),
+      },
+      organizationMember: {
+        create: vi.fn(),
+      },
+      auditLog: {
+        create: vi.fn().mockResolvedValue({}),
+      },
+      $transaction: vi.fn(async (fn: (tx: typeof prisma) => Promise<unknown>) =>
+        fn(prisma),
+      ),
     };
     tenantScope = new TenantScopeService(prisma as unknown as PrismaService);
     service = new OrganizationsService(
@@ -162,6 +187,64 @@ describe('OrganizationsService', () => {
     expect(result.counts).toEqual({ tournaments: 1, teams: 3, members: 2 });
     expect('createdBy' in result).toBe(false);
     expect('_count' in result).toBe(false);
+    expect(prisma.organizationMember.create).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'organization.created',
+          userId: superAdmin.id,
+        }),
+      }),
+    );
+  });
+
+  it('ORGANIZATION_ADMIN creates their own organization with active membership and audit logs', async () => {
+    const row = makeOrgRow({
+      id: '20000000-0000-4000-8000-000000000010',
+      name: 'Multan Cricket Board',
+      slug: 'multan-cricket-board',
+    });
+    prisma.organization.create.mockResolvedValueOnce(row);
+    prisma.role.findUnique.mockResolvedValueOnce({ id: 'role-org-admin' });
+    prisma.organizationMember.create.mockResolvedValueOnce({ id: 'mem-new-1' });
+    prisma.organization.findUniqueOrThrow.mockResolvedValueOnce(row);
+
+    const dto = Object.assign(new CreateOrganizationDto(), {
+      name: 'Multan Cricket Board',
+      slug: 'multan-cricket-board',
+      contactEmail: 'info@mcb.test',
+    });
+
+    const result = await service.create(dto, orgAdmin);
+
+    expect(result.id).toBe(row.id);
+    expect(prisma.organizationMember.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        organizationId: row.id,
+        userId: orgAdmin.id,
+        roleId: 'role-org-admin',
+        status: 'active',
+      }),
+      select: { id: true },
+    });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'organization.membership_assigned',
+          organizationId: row.id,
+          userId: orgAdmin.id,
+        }),
+      }),
+    );
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'organization.created',
+          organizationId: row.id,
+          userId: orgAdmin.id,
+        }),
+      }),
+    );
   });
 
   it('throws ConflictException when creating an organization with a duplicate slug', async () => {
@@ -318,7 +401,7 @@ describe('OrganizationsController RBAC & Auth Guards', () => {
   it('declares expected @Roles metadata on every endpoint', () => {
     expect(
       reflector.get(ROLES_KEY, OrganizationsController.prototype.create),
-    ).toEqual([RoleName.SUPER_ADMIN]);
+    ).toEqual([RoleName.SUPER_ADMIN, RoleName.ORGANIZATION_ADMIN]);
     expect(
       reflector.get(ROLES_KEY, OrganizationsController.prototype.findAll),
     ).toEqual([RoleName.SUPER_ADMIN, RoleName.ORGANIZATION_ADMIN]);
@@ -349,15 +432,15 @@ describe('OrganizationsController RBAC & Auth Guards', () => {
     }
   });
 
-  it('blocks ORGANIZATION_ADMIN from create and updateStatus', () => {
-    expect(() =>
+  it('blocks ORGANIZATION_ADMIN from updateStatus and allows create', () => {
+    expect(
       rolesGuard.canActivate(
         makeMockContext({
           handler: OrganizationsController.prototype.create,
           user: orgAdmin,
         }),
       ),
-    ).toThrow(ForbiddenException);
+    ).toBe(true);
 
     expect(() =>
       rolesGuard.canActivate(
@@ -367,6 +450,23 @@ describe('OrganizationsController RBAC & Auth Guards', () => {
         }),
       ),
     ).toThrow(ForbiddenException);
+  });
+
+  it('blocks PLAYER on all organization endpoints', () => {
+    const player = makeUser({ roles: [RoleName.PLAYER] });
+    const handlers = [
+      OrganizationsController.prototype.create,
+      OrganizationsController.prototype.findAll,
+      OrganizationsController.prototype.findOne,
+      OrganizationsController.prototype.update,
+      OrganizationsController.prototype.updateStatus,
+    ];
+
+    for (const handler of handlers) {
+      expect(() =>
+        rolesGuard.canActivate(makeMockContext({ handler, user: player })),
+      ).toThrow(ForbiddenException);
+    }
   });
 
   it('allows SUPER_ADMIN on all organization endpoints', () => {
